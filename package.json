@@ -1,0 +1,19 @@
+{
+  "name": "loft-sample",
+  "version": "0.1.0",
+  "module": "src/server.ts",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "bun run src/server.ts",
+    "ngrok": "ngrok http 3000",
+    "tunnel": "lt --port 3000 --subdomain loft-sample"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.1.0",
+    "typescript": "^5.5.0"
+  },
+  "engines": {
+    "bun": ">=1.1.0"
+  }
+}

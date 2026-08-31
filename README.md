@@ -1,0 +1,75 @@
+# Loft sample — Bun server
+
+A self-contained reference for integrating with the Loft sandbox. Demonstrates:
+
+1. Registering a webhook endpoint
+2. Creating a charge
+3. Receiving signed webhook deliveries
+4. Verifying the `loftpay-signature` HMAC
+5. Interpreting charge state transitions
+6. Creating a refund
+
+## Quickstart
+
+```bash
+git clone git@github.com:LoftUganda/loft-sample.git
+cd loft-sample
+bun install
+
+# Expose this server to the public internet so Loft can POST to it.
+# Pick whichever tunnel you have:
+ngrok http 3000                    # → https://abc-123.ngrok.io
+# or: lt --port 3000 --subdomain loft-sample
+
+export LOFT_SECRET="sk_test_…"             # from Loft sandbox signup
+export WEBHOOK_SECRET="whsec_…"            # set after step 1 of the demo
+export PUBLIC_URL="https://abc-123.ngrok.io/webhooks"
+bun run src/server.ts
+```
+
+In another shell:
+
+```bash
+bun run src/demo.ts
+```
+
+`demo.ts` exercises the full sequence — register, charge, simulate, refund — and prints what the webhook received.
+
+## Files
+
+- `src/server.ts` — Bun server with a webhook receiver and the request helpers
+- `src/loft.ts` — Loft API client
+- `src/verify.ts` — `loftpay-signature` verifier
+- `src/demo.ts` — end-to-end demo that exercises the Quickstart
+- `src/store.ts` — in-memory charge/refund ledger so you can see state
+
+## Environment
+
+| Var                | Meaning                                                    |
+| ------------------ | ---------------------------------------------------------- |
+| `LOFT_BASE`        | Sandbox base URL (default `https://sandbox.cash.ug`)       |
+| `LOFT_SECRET`      | `sk_test_…` issued by Loft                                 |
+| `LOFT_PUBLISHABLE` | `pk_test_…` (used only by browser flows)                   |
+| `WEBHOOK_SECRET`   | `whsec_…` returned when you registered the endpoint        |
+| `PUBLIC_URL`       | The URL Loft will POST to. Use `ngrok`/`lt` for localhost. |
+
+The keys themselves are yours — request them from Loft, paste them into your
+shell, run the demo. The repo does not contain them.
+
+## Verification
+
+Every webhook arrives with four headers:
+
+- `loftpay-signature: t=<unix>,v1=<hex hmac-sha256>`
+- `loftpay-event-id`
+- `loftpay-event-type`
+- `loftpay-delivery-attempt`
+
+`verify.ts` recomputes `HMAC-SHA256("<t>.<raw-body>", webhookSecret)` and compares to `v1` in constant time, rejecting `t` older than five minutes. A delivery that fails verification is logged and acknowledged with 200 (so the server does not retry) — but it is NOT applied to the in-memory store.
+
+## Notes
+
+- Sandbox only.
+- Charges pay themselves after ~2 minutes in sandbox. `POST /v1/charges/:id/simulate` skips the wait.
+- `refund.succeeded` requires a rail callback. Without one the refund stays `sent` until reconciliation.
+- A failed signature is logged but acknowledged with 200 — the alternative (refuse and trigger a retry storm) is worse than the rare forgery we would not see anyway.
