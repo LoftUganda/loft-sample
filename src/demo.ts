@@ -28,6 +28,10 @@ if (!PUBLIC_URL) {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+type State = {
+  events: Array<{ receivedAt: string; type: string; charge?: { id: string } }>;
+};
+
 async function main() {
   console.log("== Quickstart ==");
 
@@ -36,7 +40,7 @@ async function main() {
   console.log(rails.data.filter((r) => ["mtn_momo", "airtel_money", "card"].includes(r.id)));
 
   console.log("\n[2] POST /v1/webhooks/endpoints — register our tunnel");
-  const ep = await registerWebhook(PUBLIC_URL, [
+  const ep = await registerWebhook(PUBLIC_URL as string, [
     "charge.paid", "charge.partially_paid", "charge.failed", "charge.disputed",
     "refund.created", "refund.succeeded", "refund.failed",
   ]);
@@ -78,7 +82,7 @@ async function main() {
 
   console.log("\n[7] GET /state on the local server to see every webhook received");
   console.log("  open http://localhost:3000/state in a browser, or:");
-  const state = await fetch("http://localhost:3000/state").then((r) => r.json());
+  const state = await fetch("http://localhost:3000/state").then((r) => r.json()) as State;
   console.log("  events received:", state.events.length);
   for (const e of state.events) console.log(`    ${e.receivedAt} ${e.type} charge=${e.charge?.id ?? "-"}`);
 }

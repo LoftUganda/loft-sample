@@ -19,12 +19,12 @@ export type VerifyResult =
 
 const FIVE_MIN = 5 * 60;
 
-export function verifySignature(
+export async function verifySignature(
   header: string | null,
   rawBody: string,
   secret: string,
   now = Math.floor(Date.now() / 1000),
-): VerifyResult {
+): Promise<VerifyResult> {
   if (!header) return { ok: false, why: "missing loftpay-signature header" };
 
   let t: string | null = null;
@@ -42,7 +42,7 @@ export function verifySignature(
     return { ok: false, why: `signature t ${ts} is outside the 5-minute window` };
   }
 
-  const expected = hmacSha256Hex(`${t}.${rawBody}`, secret);
+  const expected = await hmacSha256Hex(`${t}.${rawBody}`, secret);
   const a = hexToBytes(expected);
   const b = hexToBytes(v1);
   if (!a || !b) return { ok: false, why: "signature is not valid hex" };

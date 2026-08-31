@@ -39,7 +39,7 @@ const server = Bun.serve({
     if (url.pathname === "/webhooks" && req.method === "POST") {
       const raw = await req.text();
       const sig = req.headers.get("loftpay-signature");
-      const v = verifySignature(sig, raw, WEBHOOK_SECRET);
+      const v = await verifySignature(sig, raw, WEBHOOK_SECRET);
       if (!v.ok) {
         console.warn(`[webhook] rejected: ${v.why}`);
         // Acknowledge with 200 so the platform does not retry a delivery it
