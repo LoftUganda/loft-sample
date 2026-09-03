@@ -45,6 +45,13 @@ bun run src/demo.ts
   agrees with itself, which it did the whole time it was reading header names the
   platform had stopped sending.
 - `src/headers.ts` — the four header names, spelled once
+- `src/fields.ts` — the BODY fields this sample reads, declared once. The same
+  bug as the headers lived here too: `server.ts` read `charge.net` and
+  `attempt.rail`, which the platform has never sent, so every payment was
+  recorded with a blank amount and nothing ever errored.
+- `src/fixtures/charge-paid.json` — a `charge.paid` body the sandbox really
+  delivered, saved off the wire. The tests check the declaration above
+  against it rather than against a body written to make them pass.
 - `src/demo.ts` — end-to-end demo that exercises the Quickstart
 - `src/store.ts` — in-memory charge/refund ledger so you can see state
 
@@ -69,6 +76,12 @@ Every webhook arrives with four headers:
 - `event-id`
 - `event-type`
 - `delivery-attempt`
+
+Every delivery's body carries `event`, a `charge` (`id`, `status`, `currency`,
+`paid_minor`, `committed_minor`, `refunded_minor`, `presentment`) and, on a
+settlement, an `attempt` (`id`, `reference`, `received_minor`,
+`credited_minor`). Amounts are **minor units** — 7500 UGX is `7500`. There is
+no `net` on a webhook: ask `GET /v1/charges/:id` for the figure after fees.
 
 > These headers carry **no brand prefix**. They were once `loftpay-…`; the
 > platform is white-label, so a deployment's name is not part of the wire

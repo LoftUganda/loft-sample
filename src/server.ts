@@ -11,6 +11,7 @@
 import { verifySignature } from "./verify.ts";
 import { SIGNATURE, EVENT_ID, EVENT_TYPE, DELIVERY_ATTEMPT } from "./headers.ts";
 import { store, type Event } from "./store.ts";
+import { missingFields } from "./fields.ts";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET ?? "whsec_change_me";
@@ -30,7 +31,8 @@ const server = Bun.serve({
     if (url.pathname === "/state" && req.method === "GET") {
       return Response.json({
         charges: [...store.charges.values()].map((c) => ({
-          id: c.id, status: c.status, net: c.net, outstanding: c.outstanding,
+          id: c.id, status: c.status, paid: c.paid, committed: c.committed,
+          refunded: c.refunded, outstanding: c.outstanding,
         })),
         refunds: [...store.refunds.values()],
         events: store.events,
@@ -49,13 +51,35 @@ const server = Bun.serve({
       }
       let body: any;
       try { body = JSON.parse(raw); } catch { body = {}; }
+      //  ── SAY SO WHEN THE BODY IS NOT THE SHAPE WE READ ──────────────────
+      //
+      //   This sample used to read `charge.net` and `attempt.rail`, which the
+      //   platform has never sent. Nothing failed: `undefined` is a value, so
+      //   every payment was recorded with a blank amount and the integration
+      //   looked healthy. A field we depend on going missing is now LOUD —
+      //   the same lesson as the header names in `headers.ts`, one layer in.
+      //
+      //   It is a warning, not a rejection: the signature verified, so the
+      //   delivery is genuine and dropping it would lose a real payment. What
+      //   is wrong is our reading of it, and that is ours to notice.
+      const missing = missingFields(body);
+      if (missing.length) {
+        console.warn(`[webhook] ${body.event}: delivery is missing ${missing.join(", ")} `
+                   + `— see src/fields.ts; this sample reads fields the platform did not send`);
+      }
+
+      const c = body.charge, a = body.attempt, r = body.refund;
       const ev: Event = {
         id: req.headers.get(EVENT_ID) ?? crypto.randomUUID(),
         type: body.event ?? req.headers.get(EVENT_TYPE) ?? "unknown",
         receivedAt: new Date().toISOString(),
-        charge: body.charge ? { id: body.charge.id, status: body.charge.status, net: body.charge.net } : undefined,
-        refund: body.refund ? { id: body.refund.id, applied: !!body.refund.applied } : undefined,
-        attempt: body.attempt ? { id: body.attempt.id, rail: body.attempt.rail } : undefined,
+        charge: c ? { id: c.id, status: c.status, currency: c.currency,
+                      paidMinor: c.paid_minor, committedMinor: c.committed_minor,
+                      refundedMinor: c.refunded_minor } : undefined,
+        refund: r ? { id: r.id, applied: !!r.applied, amount: r.amount } : undefined,
+        attempt: a ? { id: a.id, reference: a.reference,
+                       receivedMinor: a.received_minor,
+                       creditedMinor: a.credited_minor } : undefined,
         raw: body,
       };
       store.record(ev);

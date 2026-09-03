@@ -1,0 +1,18 @@
+{
+  "event": "charge.paid",
+  "charge": {
+    "id": "56f9c69d-79ea-4ab6-9f74-867c4293ced2",
+    "status": "paid",
+    "currency": "UGX",
+    "paid_minor": 7500,
+    "presentment": null,
+    "refunded_minor": 0,
+    "committed_minor": 7500
+  },
+  "attempt": {
+    "id": "27a870c0-70ca-489e-b7ae-5b249ef8b12a",
+    "reference": "C2JPDCGFGF2F",
+    "credited_minor": 7500,
+    "received_minor": 7500
+  }
+}

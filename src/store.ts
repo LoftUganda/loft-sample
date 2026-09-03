@@ -5,22 +5,51 @@
  */
 import type { CreateChargeResponse, Refund } from "./loft.ts";
 
+/** A minor-unit amount as the platform sends it, kept with its currency. */
+export type Amount = { minor: number; currency: string };
+
+/**
+ * ── WHAT A WEBHOOK ACTUALLY CARRIES ─────────────────────────────────────────
+ *
+ * This used to say `charge?: { id, status, net? }` and `attempt?: { id, rail? }`.
+ * The platform sends neither `net` nor `rail` — see `fields.ts` for the real
+ * shape and how the mistake survived. Both read `undefined` for ever without
+ * an error, so the sample looked healthy while recording nothing.
+ *
+ * These are now the fields a delivery genuinely has, and `prove:integrator`
+ * (in the platform) plus `test-against-platform.ts` (here) both assert them
+ * against a delivery the platform really sent.
+ */
 export type Event = {
   id: string;
   type: string;
   receivedAt: string;
-  charge?: { id: string; status: string; net?: { minor: number; currency: string } };
-  refund?: { id: string; applied: boolean };
-  attempt?: { id: string; rail?: string };
+  charge?: {
+    id: string; status?: string; currency?: string;
+    paidMinor?: number; committedMinor?: number; refundedMinor?: number;
+  };
+  refund?: { id: string; applied: boolean; amount?: Amount };
+  attempt?: { id: string; reference?: string; receivedMinor?: number; creditedMinor?: number };
   raw: unknown;
 };
 
+/**
+ * What we know about a charge — every field OPTIONAL on purpose.
+ *
+ * The previous version stored a full `CreateChargeResponse` and filled the
+ * gaps with `{ minor: 0, currency: "UGX" }`. A webhook does not carry `net` or
+ * `outstanding`, so every charge this server recorded showed a confident
+ * ZERO for money that had really been paid — and "UGX" for a merchant
+ * collecting in KES. A missing fact should read as missing, not as nothing.
+ */
+export type KnownCharge = Partial<CreateChargeResponse> & { id: string };
+
 class Store {
-  charges = new Map<string, CreateChargeResponse>();
+  charges = new Map<string, KnownCharge>();
   refunds = new Map<string, Refund & { chargeId: string }>();
   events: Event[] = [];
 
-  upsertCharge(c: CreateChargeResponse) {
+  upsertCharge(c: KnownCharge) {
     const prev = this.charges.get(c.id);
     this.charges.set(c.id, { ...prev, ...c });
   }
@@ -32,16 +61,33 @@ class Store {
   record(ev: Event) {
     this.events.unshift(ev);
     if (this.events.length > 200) this.events.length = 200;
-    if (ev.charge) this.upsertCharge({
-      id: ev.charge.id, status: ev.charge.status,
-      committed: { minor: 0, currency: "UGX" },
-      paid: { minor: 0, currency: "UGX" },
-      refunded: { minor: 0, currency: "UGX" },
-      net: ev.charge.net ?? { minor: 0, currency: "UGX" },
-      outstanding: { minor: 0, currency: "UGX" },
-      description: null,
-    });
+    if (!ev.charge) return;
+
+    //  Only what the delivery actually told us. `undefined` is not written, so
+    //  a value learned from an earlier event or from the API survives rather
+    //  than being overwritten with a placeholder.
+    const c = ev.charge;
+    const at = (minor: number | undefined): Amount | undefined =>
+      minor === undefined || !c.currency ? undefined : { minor, currency: c.currency };
+    const outstanding = c.committedMinor !== undefined && c.paidMinor !== undefined
+      ? at(c.committedMinor - c.paidMinor) : undefined;
+
+    this.upsertCharge(pruned({
+      id: c.id, status: c.status,
+      committed: at(c.committedMinor),
+      paid: at(c.paidMinor),
+      refunded: at(c.refundedMinor),
+      //  Deliberately no `net`: a webhook does not carry it. Ask the API
+      //  (`GET /v1/charges/:id`) if you need the figure after fees.
+      outstanding,
+    }));
   }
+}
+
+/** Drop the keys we learned nothing about, so they do not clobber what we know. */
+function pruned<T extends { id: string }>(o: T): T {
+  for (const k of Object.keys(o) as (keyof T)[]) if (o[k] === undefined) delete o[k];
+  return o;
 }
 
 export const store = new Store();
