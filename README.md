@@ -81,7 +81,9 @@ Every delivery's body carries `event`, a `charge` (`id`, `status`, `currency`,
 `paid_minor`, `committed_minor`, `refunded_minor`, `presentment`) and, on a
 settlement, an `attempt` (`id`, `reference`, `received_minor`,
 `credited_minor`). Amounts are **minor units** — 7500 UGX is `7500`. There is
-no `net` on a webhook: ask `GET /v1/charges/:id` for the figure after fees.
+no `net` on a webhook, and `charge.net` from the API is **not** net of fees —
+it is paid minus refunds, before Loft's cut. For the amount that actually
+reached your balance, read `GET /v1/statement`; that is the ledger.
 
 > These headers carry **no brand prefix**. They were once `loftpay-…`; the
 > platform is white-label, so a deployment's name is not part of the wire

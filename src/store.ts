@@ -77,8 +77,11 @@ class Store {
       committed: at(c.committedMinor),
       paid: at(c.paidMinor),
       refunded: at(c.refundedMinor),
-      //  Deliberately no `net`: a webhook does not carry it. Ask the API
-      //  (`GET /v1/charges/:id`) if you need the figure after fees.
+      //  Deliberately no `net`. A webhook does not carry one, and the API's
+      //  `charge.net` is NOT the figure after fees — it is paid minus refunds,
+      //  before Loft's cut. For what actually reached your balance, read
+      //  `GET /v1/statement`: that is the ledger, and it is the only place the
+      //  fee has really been taken off.
       outstanding,
     }));
   }
