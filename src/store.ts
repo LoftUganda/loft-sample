@@ -6,7 +6,7 @@
 import type { CreateChargeResponse, Refund } from "./loft.ts";
 
 /** A minor-unit amount as the platform sends it, kept with its currency. */
-export type Amount = { minor: number; currency: string };
+export type Amount = { minor: number; currency: string; exponent?: number; display?: string };
 
 /**
  * ── WHAT A WEBHOOK ACTUALLY CARRIES ─────────────────────────────────────────
@@ -26,10 +26,12 @@ export type Event = {
   receivedAt: string;
   charge?: {
     id: string; status?: string; currency?: string;
-    paidMinor?: number; committedMinor?: number; refundedMinor?: number;
+    //  Each is `{minor, currency, exponent, display}` straight off the wire —
+    //  no division, no exponent table of your own.
+    paid?: Amount; committed?: Amount; refunded?: Amount;
   };
   refund?: { id: string; applied: boolean; amount?: Amount };
-  attempt?: { id: string; reference?: string; receivedMinor?: number; creditedMinor?: number };
+  attempt?: { id: string; reference?: string; received?: Amount; credited?: Amount };
   raw: unknown;
 };
 
@@ -67,16 +69,13 @@ class Store {
     //  a value learned from an earlier event or from the API survives rather
     //  than being overwritten with a placeholder.
     const c = ev.charge;
-    const at = (minor: number | undefined): Amount | undefined =>
-      minor === undefined || !c.currency ? undefined : { minor, currency: c.currency };
-    const outstanding = c.committedMinor !== undefined && c.paidMinor !== undefined
-      ? at(c.committedMinor - c.paidMinor) : undefined;
+    //  Nothing to construct: the delivery already carries money objects.
+    const outstanding = c.committed && c.paid
+      ? { ...c.committed, minor: c.committed.minor - c.paid.minor } : undefined;
 
     this.upsertCharge(pruned({
       id: c.id, status: c.status,
-      committed: at(c.committedMinor),
-      paid: at(c.paidMinor),
-      refunded: at(c.refundedMinor),
+      committed: c.committed, paid: c.paid, refunded: c.refunded,
       //  Deliberately no `net`. A webhook does not carry one, and the API's
       //  `charge.net` is NOT the figure after fees — it is paid minus refunds,
       //  before Loft's cut. For what actually reached your balance, read

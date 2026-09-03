@@ -74,12 +74,10 @@ const server = Bun.serve({
         type: body.event ?? req.headers.get(EVENT_TYPE) ?? "unknown",
         receivedAt: new Date().toISOString(),
         charge: c ? { id: c.id, status: c.status, currency: c.currency,
-                      paidMinor: c.paid_minor, committedMinor: c.committed_minor,
-                      refundedMinor: c.refunded_minor } : undefined,
+                      paid: c.paid, committed: c.committed, refunded: c.refunded } : undefined,
         refund: r ? { id: r.id, applied: !!r.applied, amount: r.amount } : undefined,
         attempt: a ? { id: a.id, reference: a.reference,
-                       receivedMinor: a.received_minor,
-                       creditedMinor: a.credited_minor } : undefined,
+                       received: a.received, credited: a.credited } : undefined,
         raw: body,
       };
       store.record(ev);

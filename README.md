@@ -78,11 +78,23 @@ Every webhook arrives with four headers:
 - `delivery-attempt`
 
 Every delivery's body carries `event`, a `charge` (`id`, `status`, `currency`,
-`paid_minor`, `committed_minor`, `refunded_minor`, `presentment`) and, on a
-settlement, an `attempt` (`id`, `reference`, `received_minor`,
-`credited_minor`). Amounts are **minor units** — 7500 UGX is `7500`. There is
-no `net` on a webhook, and `charge.net` from the API is **not** net of fees —
-it is paid minus refunds, before Loft's cut. For the amount that actually
+`paid`, `committed`, `refunded`, `presentment`) and, on a settlement, an
+`attempt` (`id`, `reference`, `received`, `credited`).
+
+Every amount is a **money object that describes itself**:
+
+```json
+{ "minor": 5000, "currency": "KES", "exponent": 2, "display": "50.00" }
+```
+
+so you never need a table of which currencies have decimal places. `display` is
+ready to print; `minor` with `exponent` is there if you want to do arithmetic.
+UGX has `exponent: 0`, so `minor` and the human amount are the same number.
+These used to be bare integers (`paid_minor: 5000`), which is 5,000 UGX or
+50.00 KES depending on a table you had to keep yourself.
+
+There is no `net` on a webhook, and `charge.net` from the API is **not** net of
+fees — it is paid minus refunds, before Loft's cut. For the amount that actually
 reached your balance, read `GET /v1/statement`; that is the ledger.
 
 > These headers carry **no brand prefix**. They were once `loftpay-…`; the

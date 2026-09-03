@@ -1,18 +1,43 @@
 {
   "event": "charge.paid",
   "charge": {
-    "id": "56f9c69d-79ea-4ab6-9f74-867c4293ced2",
+    "id": "2ae2a4e7-c110-4667-83d4-4acb11c11304",
+    "paid": {
+      "minor": 120000,
+      "display": "120,000",
+      "currency": "UGX",
+      "exponent": 0
+    },
     "status": "paid",
     "currency": "UGX",
-    "paid_minor": 7500,
-    "presentment": null,
-    "refunded_minor": 0,
-    "committed_minor": 7500
+    "refunded": {
+      "minor": 0,
+      "display": "0",
+      "currency": "UGX",
+      "exponent": 0
+    },
+    "committed": {
+      "minor": 120000,
+      "display": "120,000",
+      "currency": "UGX",
+      "exponent": 0
+    },
+    "presentment": null
   },
   "attempt": {
-    "id": "27a870c0-70ca-489e-b7ae-5b249ef8b12a",
-    "reference": "C2JPDCGFGF2F",
-    "credited_minor": 7500,
-    "received_minor": 7500
+    "id": "16b6ad74-1bad-48e7-9f6b-18973daa1078",
+    "credited": {
+      "minor": 120000,
+      "display": "120,000",
+      "currency": "UGX",
+      "exponent": 0
+    },
+    "received": {
+      "minor": 120000,
+      "display": "120,000",
+      "currency": "UGX",
+      "exponent": 0
+    },
+    "reference": "R3TL77J7J58F"
   }
 }

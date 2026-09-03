@@ -26,7 +26,11 @@
 /** Present on every event that concerns a charge. */
 export const CHARGE_FIELDS = [
   "id", "status", "currency",
-  "paid_minor", "committed_minor", "refunded_minor",
+  //  Money objects, not bare integers. Each carries `{minor, currency,
+  //  exponent, display}`, so nothing here has to know that KES has two decimal
+  //  places and UGX has none. This used to be `paid_minor: 5000`, which is
+  //  5,000 UGX or 50.00 KES depending on a table you had to keep yourself.
+  "paid", "committed", "refunded",
 ] as const;
 
 /**
@@ -36,7 +40,7 @@ export const CHARGE_FIELDS = [
  * that identifies this movement on the rail, not our own row id.
  */
 export const ATTEMPT_FIELDS = [
-  "id", "reference", "received_minor", "credited_minor",
+  "id", "reference", "received", "credited",
 ] as const;
 
 /** Present on `refund.created` / `refund.succeeded` / `refund.failed`. */
