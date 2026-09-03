@@ -7,7 +7,9 @@
   "scripts": {
     "start": "bun run src/server.ts",
     "ngrok": "ngrok http 3000",
-    "tunnel": "lt --port 3000 --subdomain loft-sample"
+    "tunnel": "lt --port 3000 --subdomain loft-sample",
+    "test": "bun run src/test-verify.ts && bun run src/test-against-platform.ts",
+    "test:platform": "bun run src/test-against-platform.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.1.0",

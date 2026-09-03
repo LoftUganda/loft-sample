@@ -45,7 +45,7 @@ async function main() {
   const oldSig = await sign(t - 600, SECRET, `${t - 600}.${body}`);
   expect("timestamp older than 5 minutes is rejected", await verifySignature(oldSig, body, SECRET, t), { ok: false, contains: "5-minute" });
 
-  expect("missing header is rejected", await verifySignature(null, body, SECRET, t), { ok: false, contains: "missing loftpay" });
+  expect("missing header is rejected", await verifySignature(null, body, SECRET, t), { ok: false, contains: "missing signature" });
 
   const wrongSecretSig = await sign(t, "wrong_secret", `${t}.${body}`);
   expect("wrong secret is rejected", await verifySignature(wrongSecretSig, body, SECRET, t), { ok: false, contains: "match" });

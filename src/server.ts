@@ -9,6 +9,7 @@
  * Run with `bun run src/server.ts`.
  */
 import { verifySignature } from "./verify.ts";
+import { SIGNATURE, EVENT_ID, EVENT_TYPE, DELIVERY_ATTEMPT } from "./headers.ts";
 import { store, type Event } from "./store.ts";
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -38,7 +39,7 @@ const server = Bun.serve({
 
     if (url.pathname === "/webhooks" && req.method === "POST") {
       const raw = await req.text();
-      const sig = req.headers.get("loftpay-signature");
+      const sig = req.headers.get(SIGNATURE);
       const v = await verifySignature(sig, raw, WEBHOOK_SECRET);
       if (!v.ok) {
         console.warn(`[webhook] rejected: ${v.why}`);
@@ -49,8 +50,8 @@ const server = Bun.serve({
       let body: any;
       try { body = JSON.parse(raw); } catch { body = {}; }
       const ev: Event = {
-        id: req.headers.get("loftpay-event-id") ?? crypto.randomUUID(),
-        type: body.event ?? req.headers.get("loftpay-event-type") ?? "unknown",
+        id: req.headers.get(EVENT_ID) ?? crypto.randomUUID(),
+        type: body.event ?? req.headers.get(EVENT_TYPE) ?? "unknown",
         receivedAt: new Date().toISOString(),
         charge: body.charge ? { id: body.charge.id, status: body.charge.status, net: body.charge.net } : undefined,
         refund: body.refund ? { id: body.refund.id, applied: !!body.refund.applied } : undefined,
@@ -58,7 +59,7 @@ const server = Bun.serve({
         raw: body,
       };
       store.record(ev);
-      console.log(`[webhook] ${ev.type} attempt=${req.headers.get("loftpay-delivery-attempt")} charge=${ev.charge?.id ?? "-"}`);
+      console.log(`[webhook] ${ev.type} attempt=${req.headers.get(DELIVERY_ATTEMPT)} charge=${ev.charge?.id ?? "-"}`);
       return new Response("ok", { status: 200 });
     }
 

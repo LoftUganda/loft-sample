@@ -1,17 +1,21 @@
 /**
  * Webhook signature verification.
  *
- * Loft sends three headers on every webhook:
- *   loftpay-signature:        t=<unix>,v1=<hex hmac-sha256>
- *   loftpay-event-id:         unique delivery id
- *   loftpay-event-type:       charge.paid | charge.failed | refund.created | ...
- *   loftpay-delivery-attempt: 1..6
+ * Loft sends four headers on every webhook. They carry NO brand prefix — the
+ * platform is white-label, so a deployment's name is not part of the wire
+ * format (see src/headers.ts):
+ *
+ *   signature:         t=<unix>,v1=<hex hmac-sha256>
+ *   event-id:          unique delivery id
+ *   event-type:        charge.paid | charge.failed | refund.created | ...
+ *   delivery-attempt:  1..6
  *
  * The signature is over `t + "." + raw-body`, keyed on the endpoint's
  * `whsec_…` secret. Reject any timestamp older than 5 minutes — that's a
  * replay window Loft refuses to extend.
  */
 import { timingSafeEqual } from "node:crypto";
+import { SIGNATURE } from "./headers.ts";
 
 export type VerifyResult =
   | { ok: true }
@@ -25,16 +29,32 @@ export async function verifySignature(
   secret: string,
   now = Math.floor(Date.now() / 1000),
 ): Promise<VerifyResult> {
-  if (!header) return { ok: false, why: "missing loftpay-signature header" };
+  if (!header) return { ok: false, why: `missing ${SIGNATURE} header` };
 
+  //  ── EVERY v1, NOT THE LAST ONE ──────────────────────────────────────────
+  //
+  //   While an endpoint's secret is being ROTATED, Loft signs with both the new
+  //   secret and the previous one and sends a v1 for each:
+  //
+  //       signature: t=<unix>,v1=<new>,v1=<previous>
+  //
+  //   That overlap is deliberate — without it, the signer and every verifier
+  //   would have to change in the same instant and everything in flight across
+  //   the cut fails. This loop used to overwrite `v1` each time round, so it
+  //   kept the LAST value, which is the signature made with the secret you are
+  //   rotating AWAY from. Holding the new secret, you would reject every
+  //   delivery for the whole overlap window — the exact failure the overlap
+  //   exists to prevent.
+  //
+  //   Collect them all and accept if ANY matches.
   let t: string | null = null;
-  let v1: string | null = null;
+  const v1s: string[] = [];
   for (const part of header.split(",")) {
     const [k, v] = part.split("=");
     if (k === "t" && v) t = v.trim();
-    if (k === "v1" && v) v1 = v.trim();
+    if (k === "v1" && v) v1s.push(v.trim());
   }
-  if (!t || !v1) return { ok: false, why: "signature header missing t or v1" };
+  if (!t || v1s.length === 0) return { ok: false, why: "signature header missing t or v1" };
 
   const ts = Number(t);
   if (!Number.isFinite(ts)) return { ok: false, why: "signature t is not numeric" };
@@ -44,12 +64,19 @@ export async function verifySignature(
 
   const expected = await hmacSha256Hex(`${t}.${rawBody}`, secret);
   const a = hexToBytes(expected);
-  const b = hexToBytes(v1);
-  if (!a || !b) return { ok: false, why: "signature is not valid hex" };
-  if (a.length !== b.length) return { ok: false, why: "signature length mismatch" };
-  if (!timingSafeEqual(a, b)) return { ok: false, why: "signature does not match" };
+  if (!a) return { ok: false, why: "signature is not valid hex" };
 
-  return { ok: true };
+  let sawHex = false;
+  for (const v1 of v1s) {
+    const b = hexToBytes(v1);
+    if (!b) continue;
+    sawHex = true;
+    //  Constant time, and only against equal lengths — timingSafeEqual throws
+    //  on a length mismatch, which would turn a malformed header into a crash.
+    if (b.length === a.length && timingSafeEqual(a, b)) return { ok: true };
+  }
+  if (!sawHex) return { ok: false, why: "signature is not valid hex" };
+  return { ok: false, why: "signature does not match" };
 }
 
 async function hmacSha256Hex(message: string, secret: string): Promise<string> {

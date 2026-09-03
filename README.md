@@ -5,7 +5,7 @@ A self-contained reference for integrating with the Loft sandbox. Demonstrates:
 1. Registering a webhook endpoint
 2. Creating a charge
 3. Receiving signed webhook deliveries
-4. Verifying the `loftpay-signature` HMAC
+4. Verifying the `signature` HMAC
 5. Interpreting charge state transitions
 6. Creating a refund
 
@@ -39,7 +39,12 @@ bun run src/demo.ts
 
 - `src/server.ts` — Bun server with a webhook receiver and the request helpers
 - `src/loft.ts` — Loft API client
-- `src/verify.ts` — `loftpay-signature` verifier
+- `src/verify.ts` — `signature` verifier
+- `src/test-against-platform.ts` — verifies a signature produced by the PLATFORM's
+  own signing code, not by this sample's. `test-verify.ts` only proves the sample
+  agrees with itself, which it did the whole time it was reading header names the
+  platform had stopped sending.
+- `src/headers.ts` — the four header names, spelled once
 - `src/demo.ts` — end-to-end demo that exercises the Quickstart
 - `src/store.ts` — in-memory charge/refund ledger so you can see state
 
@@ -60,10 +65,15 @@ shell, run the demo. The repo does not contain them.
 
 Every webhook arrives with four headers:
 
-- `loftpay-signature: t=<unix>,v1=<hex hmac-sha256>`
-- `loftpay-event-id`
-- `loftpay-event-type`
-- `loftpay-delivery-attempt`
+- `signature: t=<unix>,v1=<hex hmac-sha256>`
+- `event-id`
+- `event-type`
+- `delivery-attempt`
+
+> These headers carry **no brand prefix**. They were once `loftpay-…`; the
+> platform is white-label, so a deployment's name is not part of the wire
+> format. If you have an older copy of this sample it reads the `loftpay-`
+> spelling, finds nothing, and rejects every delivery as a bad signature.
 
 `verify.ts` recomputes `HMAC-SHA256("<t>.<raw-body>", webhookSecret)` and compares to `v1` in constant time, rejecting `t` older than five minutes. A delivery that fails verification is logged and acknowledged with 200 (so the server does not retry) — but it is NOT applied to the in-memory store.
 
