@@ -21,10 +21,9 @@ bun install
 ngrok http 3000                    # → https://abc-123.ngrok.io
 # or: lt --port 3000 --subdomain loft-sample
 
-export LOFT_SECRET="sk_test_…"             # from Loft sandbox signup
-export WEBHOOK_SECRET="whsec_…"            # set after step 1 of the demo
+export LOFT_SECRET="sk_test_…"             # the secret key Loft gave you
 export PUBLIC_URL="https://abc-123.ngrok.io/webhooks"
-bun run src/server.ts
+bun run src/server.ts     # registers its webhook endpoint and keeps the secret
 ```
 
 In another shell:
@@ -33,7 +32,11 @@ In another shell:
 bun run src/demo.ts
 ```
 
-`demo.ts` exercises the full sequence — register, charge, simulate, refund — and prints what the webhook received.
+The server registers its own webhook endpoint when it starts and holds the
+returned `whsec_…` secret in memory — that secret is only ever returned once, so
+the process that verifies deliveries is the one that keeps it. Nothing to copy.
+
+`demo.ts` exercises the full sequence — charge, simulate, refund — and prints what the webhook received.
 
 ## Files
 
@@ -62,7 +65,7 @@ bun run src/demo.ts
 | `LOFT_BASE`        | Sandbox base URL (default `https://sandbox.cash.ug`)       |
 | `LOFT_SECRET`      | `sk_test_…` issued by Loft                                 |
 | `LOFT_PUBLISHABLE` | `pk_test_…` (used only by browser flows)                   |
-| `WEBHOOK_SECRET`   | `whsec_…` returned when you registered the endpoint        |
+| `WEBHOOK_SECRET`   | Optional. Only if you registered an endpoint yourself; otherwise the server registers one and keeps its secret |
 | `PUBLIC_URL`       | The URL Loft will POST to. Use `ngrok`/`lt` for localhost. |
 
 The keys themselves are yours — request them from Loft, paste them into your

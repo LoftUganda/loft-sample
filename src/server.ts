@@ -12,12 +12,58 @@ import { verifySignature } from "./verify.ts";
 import { SIGNATURE, EVENT_ID, EVENT_TYPE, DELIVERY_ATTEMPT } from "./headers.ts";
 import { store, type Event } from "./store.ts";
 import { missingFields } from "./fields.ts";
+import { registerWebhook, listWebhooks, deleteWebhook } from "./loft.ts";
 
 const PORT = Number(process.env.PORT ?? 3000);
-const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET ?? "whsec_change_me";
+const PUBLIC_URL = process.env.PUBLIC_URL;
+
+/** Every event this sample handles. The demo reads it from /health. */
+export const EVENTS = [
+  "charge.paid", "charge.partially_paid", "charge.failed", "charge.disputed",
+  "refund.created", "refund.succeeded", "refund.failed",
+];
+
+//  ── THE PROCESS THAT RECEIVES WEBHOOKS HOLDS THEIR SECRET ────────────────
+//
+//   The secret is returned ONCE, by `POST /v1/webhooks/endpoints`. This
+//   sample used to make the demo register the endpoint and tell you to copy
+//   the secret into WEBHOOK_SECRET "after step 1" — and the demo never printed
+//   it. So every delivery failed verification, from the first run.
+//
+//   Now the server registers its own endpoint at startup and keeps the secret
+//   in memory. Nothing to copy, so nothing to get wrong. Set WEBHOOK_SECRET
+//   (and WEBHOOK_ENDPOINT_ID) only if you registered an endpoint yourself and
+//   want this server to verify against it instead.
+let WEBHOOK_SECRET = process.env.WEBHOOK_SECRET ?? "";
+let ENDPOINT_ID = process.env.WEBHOOK_ENDPOINT_ID ?? "";
+if (!WEBHOOK_SECRET) {
+  if (!PUBLIC_URL) {
+    console.error("[server] PUBLIC_URL is required (your tunnel + /webhooks), or set WEBHOOK_SECRET");
+    process.exit(1);
+  }
+  //  ── ONE ENDPOINT PER ADDRESS ──────────────────────────────────────────
+  //   Each start registers afresh, because the secret of an earlier endpoint
+  //   was never kept. Left alone, the earlier ones stay subscribed to this
+  //   same URL with secrets nobody holds, so every event arrives once per
+  //   restart and all but one copy fail verification. This server is the only
+  //   receiver at PUBLIC_URL, so what is already registered there is its own
+  //   leftover. Endpoints at any other address are not touched.
+  for (const old of (await listWebhooks()).data.filter((e) => e.url === PUBLIC_URL)) {
+    await deleteWebhook(old.id);
+    console.log(`[server] removed earlier endpoint ${old.id} at this address`);
+  }
+  const ep = await registerWebhook(PUBLIC_URL, EVENTS);
+  if (!ep.secret) {
+    console.error("[server] the platform did not return a webhook secret", ep);
+    process.exit(1);
+  }
+  WEBHOOK_SECRET = ep.secret;
+  ENDPOINT_ID = ep.id;
+  console.log(`[server] registered webhook endpoint ${ep.id} -> ${ep.url}`);
+}
 
 console.log(`[server] listening on :${PORT}`);
-console.log(`[server] webhook secret configured: ${WEBHOOK_SECRET.slice(0, 12)}…`);
+console.log(`[server] webhook secret: ${WEBHOOK_SECRET.slice(0, 10)}… (endpoint ${ENDPOINT_ID || "yours"})`);
 
 const server = Bun.serve({
   port: PORT,
@@ -25,7 +71,8 @@ const server = Bun.serve({
     const url = new URL(req.url);
 
     if (url.pathname === "/health" && req.method === "GET") {
-      return Response.json({ ok: true, events: store.events.length });
+      return Response.json({ ok: true, events: store.events.length,
+                             endpoint: { id: ENDPOINT_ID || null, url: PUBLIC_URL ?? null } });
     }
 
     if (url.pathname === "/state" && req.method === "GET") {
@@ -45,9 +92,11 @@ const server = Bun.serve({
       const v = await verifySignature(sig, raw, WEBHOOK_SECRET);
       if (!v.ok) {
         console.warn(`[webhook] rejected: ${v.why}`);
-        // Acknowledge with 200 so the platform does not retry a delivery it
-        // cannot verify, but do not record it as accepted.
-        return new Response("bad signature", { status: 200 });
+        //  401, not 200. A 200 tells the platform the event was handled, so it
+        //  is marked delivered and never sent again — a payment silently lost,
+        //  with both sides looking healthy. A refusal is retried, and shows up
+        //  as a failing endpoint you can see and fix.
+        return new Response("bad signature", { status: 401 });
       }
       let body: any;
       try { body = JSON.parse(raw); } catch { body = {}; }

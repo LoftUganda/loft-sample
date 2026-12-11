@@ -4,27 +4,20 @@
  *   bun run src/demo.ts
  *
  * What it does:
- *   1. registers a webhook endpoint with Loft pointing at YOUR public URL
+ *   1. reads the webhook endpoint YOUR server registered at startup
  *   2. creates a charge on MTN MoMo for 10,000 UGX
  *   3. waits up to 3 seconds for `charge.paid` from the sandbox tick
  *      (otherwise calls /simulate to skip the wait)
  *   4. refunds 4,000 UGX
  *   5. prints the in-memory store so you can see every event the server received
  *
- * The webhook secret returned by step 1 is what your server verifies against;
- * if you re-run with `WEBHOOK_SECRET` set, the same secret is used (the
- * platform stores both old and new during rotation, so the first registration
- * may differ; the demo prints whatever came back).
+ * The webhook secret is held by src/server.ts, which registered the endpoint.
  */
 import {
-  createCharge, getCharge, getRails, refundCharge, registerWebhook, simulateCharge,
+  createCharge, getCharge, getRails, refundCharge, simulateCharge,
 } from "./loft.ts";
 
-const PUBLIC_URL = process.env.PUBLIC_URL;
-if (!PUBLIC_URL) {
-  console.error("PUBLIC_URL is required, e.g. https://abc.ngrok.io/webhooks");
-  process.exit(1);
-}
+const SERVER = process.env.SAMPLE_SERVER ?? "http://localhost:3000";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -39,14 +32,14 @@ async function main() {
   const rails = await getRails();
   console.log(rails.data.filter((r) => ["mtn_momo", "airtel_money", "card"].includes(r.id)));
 
-  console.log("\n[2] POST /v1/webhooks/endpoints — register our tunnel");
-  const ep = await registerWebhook(PUBLIC_URL as string, [
-    "charge.paid", "charge.partially_paid", "charge.failed", "charge.disputed",
-    "refund.created", "refund.succeeded", "refund.failed",
-  ]);
-  console.log("  id:", ep.id);
-  console.log("  url:", ep.url);
-  console.log("  events:", ep.events.join(", "));
+  console.log("\n[2] the webhook endpoint — registered by src/server.ts at startup");
+  const health = await fetch(`${SERVER}/health`).then((r) => r.json()).catch(() => null) as any;
+  if (!health?.ok) {
+    console.error(`  the sample server is not running at ${SERVER} — start it first: bun run src/server.ts`);
+    process.exit(1);
+  }
+  console.log("  id:", health.endpoint?.id ?? "(yours, from WEBHOOK_ENDPOINT_ID)");
+  console.log("  url:", health.endpoint?.url);
 
   console.log("\n[3] POST /v1/charges — 10,000 UGX on MTN MoMo");
   const charge = await createCharge({
@@ -80,11 +73,25 @@ async function main() {
   console.log("  id:", refund.id, "applied:", refund.applied);
   console.log("  remaining refundable:", refund.remaining_refundable);
 
-  console.log("\n[7] GET /state on the local server to see every webhook received");
-  console.log("  open http://localhost:3000/state in a browser, or:");
-  const state = await fetch("http://localhost:3000/state").then((r) => r.json()) as State;
-  console.log("  events received:", state.events.length);
-  for (const e of state.events) console.log(`    ${e.receivedAt} ${e.type} charge=${e.charge?.id ?? "-"}`);
+  console.log("\n[7] webhooks your server received for this charge");
+  //  Deliveries are asynchronous: the platform sends them from its queue,
+  //  usually within a minute. Waited for rather than glanced at, so the
+  //  answer is what arrived and not how quickly we looked.
+  const want = ["charge.paid", "refund.created"];
+  let mine: State["events"] = [];
+  for (let i = 0; i < 60; i++) {
+    const state = await fetch(`${SERVER}/state`).then((r) => r.json()) as State;
+    mine = state.events.filter((e) => e.charge?.id === charge.id);
+    if (want.every((t) => mine.some((e) => e.type === t))) break;
+    await sleep(2000);
+  }
+  for (const e of mine) console.log(`    ${e.receivedAt} ${e.type}`);
+  const missing = want.filter((t) => !mine.some((e) => e.type === t));
+  if (missing.length) {
+    console.error(`  NOT received after 2 minutes: ${missing.join(", ")} — check the server log`);
+    process.exit(1);
+  }
+  console.log("  all expected webhooks arrived and verified ✓");
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

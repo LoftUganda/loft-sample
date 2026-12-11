@@ -47,6 +47,14 @@ export function registerWebhook(url: string, events: string[]): Promise<WebhookE
   return call("POST", "/v1/webhooks/endpoints", { url, events });
 }
 
+export function listWebhooks(): Promise<{ data: (WebhookEndpoint & { disabled_at: string | null })[] }> {
+  return call("GET", "/v1/webhooks/endpoints");
+}
+
+export function deleteWebhook(id: string): Promise<unknown> {
+  return call("DELETE", `/v1/webhooks/endpoints/${encodeURIComponent(id)}`);
+}
+
 export type Money = { minor: number; currency: string };
 
 export type Charge = {
